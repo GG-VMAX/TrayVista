@@ -18,10 +18,16 @@
 适用于 **Windows 11 x64**。程序在当前账户下离线运行，无需管理员权限，界面支持简体中文和英文。
 
 1. 从 [Releases](https://github.com/GG-VMAX/TrayVista/releases) 获取 `TrayVista-1.2.0-win-x64.zip` 并解压。如果尚无程序包，可以[从源码构建](#从源码构建)。
-2. 从文件资源管理器运行 `TrayVista.exe`。确认安装后，默认启用自动常显和登录自启。当前构建未做数字签名。
+2. 从文件资源管理器运行 `TrayVista.exe`。确认安装后，默认启用自动常显和登录自启。v1.2.0 未做数字签名。
 3. 单击托盘里的蓝色上箭头打开主页。点 **×** 或 **收起到托盘** 会释放管理窗口，后台继续监听。要完全退出，右键托盘图标选择 **退出**。
 
 > 自动常显开启时，手动拖回折叠区的图标也会再次显示。想自己调整图标，可以先点 **暂停常显**。暂停状态会保留到下次登录。
+
+## Code signing policy · 代码签名政策
+
+**v1.2.0 尚未签名。** TrayVista 正在申请 SignPath Foundation 免费开源签名服务。当前版本可通过同一发布页的 `SHA256SUMS.txt` 核对下载包。后续只有通过签名和时间戳验证的版本才会标注为已签名。
+
+[Code signing policy](CODE_SIGNING_POLICY.md) · [隐私政策](PRIVACY.md) · [安全反馈](SECURITY.md) · [签名工作流](.github/workflows/signpath.yml)
 
 ## 管理图标
 

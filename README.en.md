@@ -18,10 +18,16 @@ An app update can send a tray icon back behind the arrow, even after you dragged
 TrayVista runs offline on **Windows 11 x64** under your own account. No administrator rights are required. The interface supports English and Simplified Chinese.
 
 1. Download `TrayVista-1.2.0-win-x64.zip` from [Releases](https://github.com/GG-VMAX/TrayVista/releases) and extract it. If a binary has yet to be published, [build from source](#build-from-source).
-2. Open `TrayVista.exe` in File Explorer and confirm installation. Auto-show and start at sign-in are enabled by default. The current build is unsigned.
+2. Open `TrayVista.exe` in File Explorer and confirm installation. Auto-show and start at sign-in are enabled by default. Version 1.2.0 is unsigned.
 3. Click the blue tray icon to open the panel. Click **×** or **Close to tray** to release the window and keep monitoring. To stop the app entirely, right-click its tray icon and choose **Quit**.
 
 > Auto-show also brings back icons you hide manually. Choose **Pause** before arranging icons yourself. Your choice persists across sign-ins.
+
+## Code signing policy
+
+**v1.2.0 is unsigned.** TrayVista is applying for free code signing through SignPath Foundation. Check the current ZIP against `SHA256SUMS.txt` on the same release page. Future releases will only be described as signed after signature and timestamp verification.
+
+[Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy policy](PRIVACY.md) · [Report a security issue](SECURITY.md) · [Signing workflow](.github/workflows/signpath.yml)
 
 ## Manage icons
 

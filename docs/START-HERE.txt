@@ -1,0 +1,25 @@
+TrayVista 1.2.0  |  托盘常显
+Windows 11 x64  ·  简体中文 / English
+
+安装与使用
+解压后从 Windows 资源管理器打开 TrayVista.exe。确认后即安装到当前账户，默认登录自启。
+本地构建没有数字签名。双击第二份副本会打开当前安装的版本。
+单击托盘图标打开窗口，点 × 收起到托盘。打开设置可以选择外观、语言、恢复或卸载。
+
+图标管理
+点击首页的「任务栏」「折叠区」或「排除名单」查看对应图标。
+按 Ctrl+F 搜索，在应用旁点「排除」。同名进程会留在折叠区，移出名单后恢复自动显示。
+还没注册托盘图标的应用可以先用「添加排除」选择 .exe。程序只记录文件名。
+按 F5 刷新。历史记录和无法确认位置的记录不计入已核对的图标数。
+暂停期间规则不生效，恢复后自动应用。请在恢复之前保留 %LOCALAPPDATA%\TrayVista\state.json。
+
+English
+Extract and open TrayVista.exe in File Explorer. Confirm the per-user installation.
+This unsigned build starts at sign-in by default. Running a second copy opens the installed one.
+Click the tray icon to open the panel. Close the window to release it and keep monitoring.
+Change the language in the title bar or Settings. Use Ctrl+F to search and F5 to recheck positions.
+Exclude keeps icons for the same executable name in the hidden icons menu. Remove reverses it.
+Add exclusion lets you select an .exe before it registers its first icon. Only its file name is saved.
+Pause stops automatic changes. Restore and uninstall are available under Settings.
+
+MIT License  |  See LICENSE

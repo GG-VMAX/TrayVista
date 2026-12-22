@@ -1,0 +1,33 @@
+name: Windows checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the application
+        run: .\TrayVista\Build.ps1
+      - name: Exercise the watcher and restore path
+        run: .\TrayVista\Build.ps1 -Tests
+      - name: Exercise WPF controls with an isolated store
+        run: .\TrayVista\Build.ps1 -UiTests
+      - name: Check the executable
+        run: |
+          $item = Get-Item -LiteralPath .\TrayVista\TrayVista.exe
+          if ($item.VersionInfo.ProductName -ne '托盘常显') { throw 'Unexpected product name.' }
+          Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256

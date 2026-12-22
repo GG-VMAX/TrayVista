@@ -1,0 +1,203 @@
+name: SignPath release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - '.github/workflows/signpath.yml'
+      - 'eng/**'
+      - 'TrayVista/**'
+      - 'QA/**'
+      - 'docs/START-HERE.txt'
+      - 'LICENSE'
+  # Manual runs are always rehearsals, even when a tag is selected.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signpath-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test and check signing input
+    runs-on: windows-2025
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.metadata.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Limit release tags to reviewed main history
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $env:GITHUB_REF_NAME -ceq 'v1.2.0') {
+            throw 'Use a fresh stable version tag. Existing v1.2.0 is unsigned.'
+          }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Commit must belong to main.' }
+      - name: Compile and run the isolated checks
+        shell: pwsh
+        run: |
+          .\TrayVista\Build.ps1
+          .\TrayVista\Build.ps1 -Tests
+          .\TrayVista\Build.ps1 -UiTests
+      - name: Inspect PE metadata and prove that unsigned packaging fails
+        id: metadata
+        shell: pwsh
+        run: |
+          $exe = '.\TrayVista\TrayVista.exe'
+          $tag = if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
+          $version = .\eng\Release.ps1 -Mode Inspect -Executable $exe -Tag $tag
+          $rejected = $false
+          try {
+            .\eng\Release.ps1 -Mode Package -Executable $exe -Tag "v$version" -Destination 'must-not-exist'
+          } catch {
+            if ($_.Exception.Message -ne 'Expected a valid, timestamped Authenticode signature.') { throw }
+            $rejected = $true
+          }
+          if (!$rejected -or (Test-Path -LiteralPath 'must-not-exist')) { throw 'Unsigned package escaped verification.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Checked TrayVista $version. The unsigned package was rejected." >> $env:GITHUB_STEP_SUMMARY
+          Get-FileHash -LiteralPath $exe -Algorithm SHA256
+      - name: Upload only TrayVista.exe for provenance verification
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-TrayVista-${{ github.run_id }}-${{ github.run_attempt }}
+          path: TrayVista/TrayVista.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop a production tag if signing has not been enabled
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.SIGNPATH_ENABLED != 'true'
+        shell: pwsh
+        run: throw 'No unsigned release will be published. See CODE_SIGNING_POLICY.md.'
+
+  sign:
+    name: Request signing and wait for human approval
+    needs: build
+    if: >-
+      github.repository == 'GG-VMAX/TrayVista' &&
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 75
+    environment: signpath
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - name: Require explicit project, policy and artifact identifiers
+        shell: pwsh
+        env:
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          CONFIG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          foreach ($value in @($env:ORGANIZATION, $env:PROJECT, $env:POLICY, $env:CONFIG)) {
+            if ([string]::IsNullOrWhiteSpace($value)) { throw 'Incomplete SignPath configuration.' }
+          }
+      - name: Submit the workflow artifact to SignPath
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ needs.build.outputs.version }}.0"
+      - name: Transfer the signed result to a separate runner
+        id: save
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-TrayVista-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/TrayVista.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify Authenticode and package the signed binary
+    needs: [build, sign]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: signed
+      - name: Enforce signer, timestamp, version and ZIP contents
+        shell: pwsh
+        run: |
+          .\eng\Release.ps1 -Mode Package -Executable '.\signed\TrayVista.exe' -Tag $env:GITHUB_REF_NAME -Destination dist
+      - name: Upload the verified release bundle
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish a new signed GitHub Release
+    needs: [build, verify]
+    if: >-
+      github.repository == 'GG-VMAX/TrayVista' &&
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # No checkout and no project code execution in the write-enabled job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Refuse moved tags, existing releases and changed assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $repo = $env:GITHUB_REPOSITORY
+          if ($tag -cne "v$env:VERSION" -or $tag -ceq 'v1.2.0') { throw 'Version mismatch.' }
+          $target = gh api "repos/$repo/commits/$tag" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or $target -ne $env:GITHUB_SHA) { throw 'Release tag changed.' }
+          $name = "TrayVista-$env:VERSION-win-x64.zip"
+          $hash = (Get-FileHash -LiteralPath "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content -LiteralPath dist/SHA256SUMS.txt -Raw).Trim() -cne "$hash  $name") { throw 'Checksum mismatch.' }
+          $policy = "https://github.com/$repo/blob/$tag/CODE_SIGNING_POLICY.md"
+          $notes = "Windows 11 x64 · 下载并解压 $name，运行 TrayVista.exe。 Download the ZIP and run TrayVista.exe."
+          $notes += "`n`n[Code signing policy]($policy) · Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
+          # gh release create fails when a published release already exists. No editing or clobbering.
+          gh release create $tag "dist/$name" dist/SHA256SUMS.txt --repo $repo --verify-tag --title "TrayVista $tag · 托盘常显" --notes $notes --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
